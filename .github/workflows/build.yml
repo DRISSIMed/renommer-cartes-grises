@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: python -m pip install -r requirements.txt
+
+      - name: Build PyInstaller
+        run: pyinstaller --onefile --noconsole --name RenommerCartesGrises --collect-all rapidocr_onnxruntime renommer_cartes_grises.py
+
+      - name: Vérifier l'exe
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/RenommerCartesGrises.exe)) { Write-Error "exe introuvable"; exit 1 }
+          $s = (Get-Item dist/RenommerCartesGrises.exe).Length / 1MB
+          Write-Host ("Taille : {0:N1} Mo" -f $s)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RenommerCartesGrises
+          path: dist/RenommerCartesGrises.exe
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/RenommerCartesGrises.exe

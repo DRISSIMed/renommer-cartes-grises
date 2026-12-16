@@ -1,0 +1,4 @@
+pymupdf==1.24.14
+rapidocr-onnxruntime==1.3.25
+numpy==1.26.4
+pyinstaller==6.11.1
