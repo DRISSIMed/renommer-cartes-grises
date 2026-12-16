@@ -23,7 +23,8 @@ Le workflow construit l'exe et crée automatiquement la Release.
 3. Cliquer sur **Lancer**.
 4. Les fichiers reconnus sont renommés avec leur immatriculation (suffixe `_2`, `_3`… en cas de doublon).
 5. Les fichiers douteux (aucune plaque, plusieurs candidats, lecture impossible) sont déplacés dans le sous-dossier `A_verifier` : à contrôler et renommer à la main.
-6. Un journal `journal_AAAAMMJJ_HHMMSS.csv` est écrit dans le dossier.
+6. Le tableau affiche une pastille verte pour chaque fichier renommé et rouge pour chaque fichier à vérifier ; la barre de progression disparaît à la fin du traitement.
+7. Un journal CSV et un fichier de log sont écrits dans le sous-dossier `logs` du dossier traité.
 
 ## Antivirus
 

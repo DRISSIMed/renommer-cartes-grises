@@ -16,6 +16,7 @@ from rapidocr_onnxruntime import RapidOCR
 
 EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 DOSSIER_DOUTE = "A_verifier"
+DOSSIER_LOGS = "logs"
 
 # SIV : AB-123-CD (les lettres I, O, U ne sont jamais utilisées)
 RE_SIV = re.compile(r"(?<![A-Z0-9])([A-HJ-NP-TV-Z]{2})[\s\-.]?(\d{3})[\s\-.]?([A-HJ-NP-TV-Z]{2})(?![A-Z0-9])")
@@ -97,14 +98,25 @@ def nom_libre(dossier: Path, base: str, ext: str) -> Path:
     return cible
 
 
-def traiter_dossier(dossier: Path, log, progression):
+def traiter_dossier(dossier: Path, log, progression, resultat=None):
+    """Traite le dossier. `resultat(ok, nom_source, nom_final, detail)` est appelé par fichier."""
     fichiers = sorted(p for p in dossier.iterdir() if p.is_file() and p.suffix.lower() in EXTENSIONS)
     if not fichiers:
         log("Aucun fichier à traiter.")
-        return
+        return 0, 0
     doute = dossier / DOSSIER_DOUTE
-    journal = dossier / f"journal_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    logs = dossier / DOSSIER_LOGS
+    logs.mkdir(exist_ok=True)
+    horodatage = f"{datetime.now():%Y%m%d_%H%M%S}"
+    journal = logs / f"journal_{horodatage}.csv"
+    fichier_log = logs / f"traitement_{horodatage}.log"
     ok = ko = 0
+
+    def ecrire_log(msg):
+        log(msg)
+        with open(fichier_log, "a", encoding="utf-8") as fl:
+            fl.write(f"{datetime.now():%H:%M:%S} {msg}\n")
+
     with open(journal, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
         w.writerow(["ancien_nom", "nouveau_nom", "statut", "detail"])
@@ -114,37 +126,118 @@ def traiter_dossier(dossier: Path, log, progression):
                 cible = nom_libre(dossier, immat, p.suffix.lower())
                 p.rename(cible)
                 ok += 1
-                log(f"✔ {p.name} → {cible.name}")
+                ecrire_log(f"OK  {p.name} -> {cible.name}")
                 w.writerow([p.name, cible.name, "OK", ""])
+                if resultat:
+                    resultat(True, p.name, cible.name, "")
             else:
                 doute.mkdir(exist_ok=True)
                 cible = nom_libre(doute, p.stem, p.suffix.lower())
                 p.rename(cible)
                 ko += 1
-                log(f"⚠ {p.name} → {DOSSIER_DOUTE}/ ({raison})")
+                ecrire_log(f"KO  {p.name} -> {DOSSIER_DOUTE}/ ({raison})")
                 w.writerow([p.name, cible.name, "A_VERIFIER", raison])
+                if resultat:
+                    resultat(False, p.name, f"{DOSSIER_DOUTE}/{cible.name}", raison)
             progression(i, len(fichiers))
-    log(f"\nTerminé : {ok} renommés, {ko} à vérifier. Journal : {journal.name}")
+    ecrire_log(f"Terminé : {ok} renommés, {ko} à vérifier. Journal : {DOSSIER_LOGS}/{journal.name}")
+    return ok, ko
+
+
+# Palette
+BLEU = "#1F3A5F"
+BLEU_CLAIR = "#2F6DB5"
+FOND = "#F4F6F9"
+VERT = "#1E9E57"
+ROUGE = "#D64545"
+
+
+def icone_ronde(master, couleur, taille=16):
+    img = tk.PhotoImage(master=master, width=taille, height=taille)
+    r = taille / 2 - 1
+    c = taille / 2
+    for x in range(taille):
+        for y in range(taille):
+            if (x - c + 0.5) ** 2 + (y - c + 0.5) ** 2 <= r * r:
+                img.put(couleur, (x, y))
+    return img
 
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Renommage cartes grises")
-        self.geometry("720x480")
+        self.geometry("860x560")
+        self.minsize(720, 440)
+        self.configure(bg=FOND)
         self.dossier = tk.StringVar()
 
-        top = ttk.Frame(self, padding=10)
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure("TFrame", background=FOND)
+        style.configure("TLabel", background=FOND, font=("Segoe UI", 10))
+        style.configure("Accent.TButton", font=("Segoe UI", 10, "bold"), foreground="white",
+                        background=BLEU_CLAIR, padding=(16, 6), borderwidth=0)
+        style.map("Accent.TButton", background=[("active", BLEU), ("disabled", "#9AA7B8")])
+        style.configure("TButton", font=("Segoe UI", 10), padding=(12, 6))
+        style.configure("TEntry", padding=6)
+        style.configure("Treeview", font=("Segoe UI", 10), rowheight=28, background="white",
+                        fieldbackground="white", borderwidth=0)
+        style.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"), background="#E3E8EF",
+                        foreground=BLEU, relief="flat")
+        style.configure("Modern.Horizontal.TProgressbar", troughcolor="#E3E8EF",
+                        background=BLEU_CLAIR, thickness=8, borderwidth=0)
+
+        entete = tk.Frame(self, bg=BLEU, height=64)
+        entete.pack(fill="x")
+        entete.pack_propagate(False)
+        tk.Label(entete, text="Renommage des cartes grises", bg=BLEU, fg="white",
+                 font=("Segoe UI", 16, "bold")).pack(side="left", padx=20)
+        tk.Label(entete, text="OCR hors ligne", bg=BLEU, fg="#B8C7DB",
+                 font=("Segoe UI", 10)).pack(side="right", padx=20)
+
+        top = ttk.Frame(self, padding=(20, 16, 20, 8))
         top.pack(fill="x")
-        ttk.Entry(top, textvariable=self.dossier).pack(side="left", fill="x", expand=True)
-        ttk.Button(top, text="Parcourir…", command=self.choisir).pack(side="left", padx=5)
-        self.btn = ttk.Button(top, text="Lancer", command=self.lancer)
+        ttk.Entry(top, textvariable=self.dossier).pack(side="left", fill="x", expand=True, ipady=2)
+        ttk.Button(top, text="Parcourir…", command=self.choisir).pack(side="left", padx=8)
+        self.btn = ttk.Button(top, text="Lancer", style="Accent.TButton", command=self.lancer)
         self.btn.pack(side="left")
 
-        self.barre = ttk.Progressbar(self, maximum=100)
-        self.barre.pack(fill="x", padx=10)
-        self.zone = scrolledtext.ScrolledText(self, state="disabled", font=("Consolas", 10))
-        self.zone.pack(fill="both", expand=True, padx=10, pady=10)
+        self.barre = ttk.Progressbar(self, maximum=100, style="Modern.Horizontal.TProgressbar")
+        self.cadre_barre = ttk.Frame(self, padding=(20, 0, 20, 8))
+        self.barre.pack(in_=self.cadre_barre, fill="x")
+
+        self.compteurs = ttk.Frame(self, padding=(20, 0, 20, 4))
+        self.compteurs.pack(fill="x")
+        self.icone_ok = icone_ronde(self, VERT)
+        self.icone_ko = icone_ronde(self, ROUGE)
+        self.lbl_ok = ttk.Label(self.compteurs, image=self.icone_ok, compound="left",
+                                text=" 0 renommé(s)", foreground=VERT, font=("Segoe UI", 10, "bold"))
+        self.lbl_ok.pack(side="left")
+        self.lbl_ko = ttk.Label(self.compteurs, image=self.icone_ko, compound="left",
+                                text=" 0 à vérifier", foreground=ROUGE, font=("Segoe UI", 10, "bold"))
+        self.lbl_ko.pack(side="left", padx=20)
+        self.lbl_etat = ttk.Label(self.compteurs, text="", foreground="#5B6B80")
+        self.lbl_etat.pack(side="right")
+
+        corps = ttk.Frame(self, padding=(20, 4, 20, 20))
+        corps.pack(fill="both", expand=True)
+        self.tableau = ttk.Treeview(corps, columns=("fichier", "resultat", "detail"), selectmode="browse")
+        self.tableau.heading("#0", text="")
+        self.tableau.column("#0", width=40, stretch=False, anchor="center")
+        self.tableau.heading("fichier", text="Fichier d'origine")
+        self.tableau.heading("resultat", text="Nouveau nom")
+        self.tableau.heading("detail", text="Détail")
+        self.tableau.column("fichier", width=220)
+        self.tableau.column("resultat", width=220)
+        self.tableau.column("detail", width=300)
+        defil = ttk.Scrollbar(corps, orient="vertical", command=self.tableau.yview)
+        self.tableau.configure(yscrollcommand=defil.set)
+        self.tableau.pack(side="left", fill="both", expand=True)
+        defil.pack(side="right", fill="y")
+        self.tableau.tag_configure("ok", foreground="#14683A")
+        self.tableau.tag_configure("ko", foreground="#A32D2D")
+        self.nb_ok = self.nb_ko = 0
 
     def choisir(self):
         d = filedialog.askdirectory()
@@ -152,11 +245,19 @@ class App(tk.Tk):
             self.dossier.set(d)
 
     def log(self, msg):
+        self.after(0, lambda: self.lbl_etat.configure(text=msg[:110]))
+
+    def ajouter_resultat(self, ok, source, final, detail):
         def _w():
-            self.zone.configure(state="normal")
-            self.zone.insert("end", msg + "\n")
-            self.zone.see("end")
-            self.zone.configure(state="disabled")
+            if ok:
+                self.nb_ok += 1
+                self.lbl_ok.configure(text=f" {self.nb_ok} renommé(s)")
+            else:
+                self.nb_ko += 1
+                self.lbl_ko.configure(text=f" {self.nb_ko} à vérifier")
+            self.tableau.insert("", "end", image=self.icone_ok if ok else self.icone_ko,
+                                values=(source, final, detail), tags=("ok" if ok else "ko",))
+            self.tableau.yview_moveto(1)
         self.after(0, _w)
 
     def progression(self, i, n):
@@ -168,15 +269,25 @@ class App(tk.Tk):
             messagebox.showwarning("Dossier", "Choisissez un dossier valide.")
             return
         self.btn.configure(state="disabled")
+        self.tableau.delete(*self.tableau.get_children())
+        self.nb_ok = self.nb_ko = 0
+        self.lbl_ok.configure(text=" 0 renommé(s)")
+        self.lbl_ko.configure(text=" 0 à vérifier")
+        self.barre.configure(value=0)
+        self.cadre_barre.pack(fill="x", before=self.compteurs)
         self.log("Chargement du moteur OCR…")
+
+        def fin():
+            self.cadre_barre.pack_forget()
+            self.btn.configure(state="normal")
 
         def tache():
             try:
-                traiter_dossier(d, self.log, self.progression)
+                traiter_dossier(d, self.log, self.progression, self.ajouter_resultat)
             except Exception as e:
                 self.log(f"Erreur : {e}")
             finally:
-                self.after(0, lambda: self.btn.configure(state="normal"))
+                self.after(0, fin)
 
         threading.Thread(target=tache, daemon=True).start()
 
