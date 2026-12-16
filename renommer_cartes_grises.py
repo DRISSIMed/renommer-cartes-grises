@@ -207,18 +207,15 @@ class App(tk.Tk):
         self.cadre_barre = ttk.Frame(self, padding=(20, 0, 20, 8))
         self.barre.pack(in_=self.cadre_barre, fill="x")
 
-        self.compteurs = ttk.Frame(self, padding=(20, 0, 20, 4))
-        self.compteurs.pack(fill="x")
+        self.compteurs = tk.Frame(self, bg=FOND)
+        self.compteurs.pack(fill="x", padx=20, pady=(0, 8))
         self.icone_ok = icone_ronde(self, VERT)
         self.icone_ko = icone_ronde(self, ROUGE)
-        self.lbl_ok = ttk.Label(self.compteurs, image=self.icone_ok, compound="left",
-                                text=" 0 renommé(s)", foreground=VERT, font=("Segoe UI", 10, "bold"))
-        self.lbl_ok.pack(side="left")
-        self.lbl_ko = ttk.Label(self.compteurs, image=self.icone_ko, compound="left",
-                                text=" 0 à vérifier", foreground=ROUGE, font=("Segoe UI", 10, "bold"))
-        self.lbl_ko.pack(side="left", padx=20)
-        self.lbl_etat = ttk.Label(self.compteurs, text="", foreground="#5B6B80")
-        self.lbl_etat.pack(side="right")
+        self.lbl_total = self.carte("Fichiers à traiter", BLEU_CLAIR, "#E6EEF8")
+        self.lbl_ok = self.carte("Renommés (OK)", VERT, "#E3F5EB")
+        self.lbl_ko = self.carte("À vérifier (KO)", ROUGE, "#FBE8E8")
+        self.lbl_etat = ttk.Label(self, text="", foreground="#5B6B80")
+        self.lbl_etat.pack(fill="x", padx=22)
 
         corps = ttk.Frame(self, padding=(20, 4, 20, 20))
         corps.pack(fill="both", expand=True)
@@ -239,6 +236,17 @@ class App(tk.Tk):
         self.tableau.tag_configure("ko", foreground="#A32D2D")
         self.nb_ok = self.nb_ko = 0
 
+    def carte(self, titre, couleur, fond):
+        cadre = tk.Frame(self.compteurs, bg=fond)
+        cadre.pack(side="left", fill="x", expand=True, padx=4)
+        tk.Frame(cadre, bg=couleur, width=6).pack(side="left", fill="y")
+        interieur = tk.Frame(cadre, bg=fond)
+        interieur.pack(side="left", padx=14, pady=8)
+        valeur = tk.Label(interieur, text="0", bg=fond, fg=couleur, font=("Segoe UI", 22, "bold"))
+        valeur.pack(anchor="w")
+        tk.Label(interieur, text=titre, bg=fond, fg="#4A5A70", font=("Segoe UI", 9)).pack(anchor="w")
+        return valeur
+
     def choisir(self):
         d = filedialog.askdirectory()
         if d:
@@ -251,10 +259,10 @@ class App(tk.Tk):
         def _w():
             if ok:
                 self.nb_ok += 1
-                self.lbl_ok.configure(text=f" {self.nb_ok} renommé(s)")
+                self.lbl_ok.configure(text=str(self.nb_ok))
             else:
                 self.nb_ko += 1
-                self.lbl_ko.configure(text=f" {self.nb_ko} à vérifier")
+                self.lbl_ko.configure(text=str(self.nb_ko))
             self.tableau.insert("", "end", image=self.icone_ok if ok else self.icone_ko,
                                 values=(source, final, detail), tags=("ok" if ok else "ko",))
             self.tableau.yview_moveto(1)
@@ -271,8 +279,10 @@ class App(tk.Tk):
         self.btn.configure(state="disabled")
         self.tableau.delete(*self.tableau.get_children())
         self.nb_ok = self.nb_ko = 0
-        self.lbl_ok.configure(text=" 0 renommé(s)")
-        self.lbl_ko.configure(text=" 0 à vérifier")
+        total = sum(1 for p in d.iterdir() if p.is_file() and p.suffix.lower() in EXTENSIONS)
+        self.lbl_total.configure(text=str(total))
+        self.lbl_ok.configure(text="0")
+        self.lbl_ko.configure(text="0")
         self.barre.configure(value=0)
         self.cadre_barre.pack(fill="x", before=self.compteurs)
         self.log("Chargement du moteur OCR…")
